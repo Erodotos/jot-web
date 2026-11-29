@@ -1,11 +1,61 @@
 import { describe, expect, it } from "vitest";
-import { renderMarkdown } from "../src/markdown/render";
+import { renderMarkdown, sanitizeHtml } from "../src/markdown/render";
 
 /** Parse rendered HTML into a detached container so tests can query real DOM. */
 function toDom(markdown: string): HTMLElement {
+  return htmlToDom(renderMarkdown(markdown));
+}
+
+function htmlToDom(html: string): HTMLElement {
   const container = document.createElement("div");
-  container.innerHTML = renderMarkdown(markdown);
+  container.innerHTML = html;
   return container;
+}
+
+const DANGEROUS_TAGS = [
+  "script",
+  "iframe",
+  "svg",
+  "object",
+  "embed",
+  "style",
+  "form",
+  "math",
+];
+const URL_ATTRS = ["href", "src", "xlink:href", "action", "formaction"];
+
+/**
+ * Assert, at the DOM level, that HTML holds no element or attribute that could run code:
+ * no dangerous tag, no `on*` handler, and no javascript:/vbscript:/data:/file: URL.
+ */
+function expectNoLiveContent(html: string): void {
+  const dom = htmlToDom(html);
+
+  for (const tag of DANGEROUS_TAGS) {
+    expect(dom.querySelector(tag), `<${tag}> survived`).toBeNull();
+  }
+
+  for (const el of Array.from(dom.querySelectorAll("*"))) {
+    for (const attr of Array.from(el.attributes)) {
+      expect(attr.name.startsWith("on"), `handler ${attr.name} survived`).toBe(
+        false,
+      );
+      if (URL_ATTRS.includes(attr.name)) {
+        // Browsers ignore whitespace and control characters inside a scheme.
+        const value = Array.from(attr.value)
+          .filter((c) => c.charCodeAt(0) > 0x20)
+          .join("")
+          .toLowerCase();
+        expect(value, `${attr.name}=${attr.value}`).not.toMatch(
+          /^(javascript|vbscript|data|file):/,
+        );
+      }
+    }
+  }
+
+  // No live tag in the serialised HTML either (escaped text like &lt;script is fine).
+  expect(html).not.toMatch(/<script/i);
+  expect(html).not.toMatch(/<iframe/i);
 }
 
 describe("renderMarkdown: CommonMark and GitHub-style features (FR-016a)", () => {
@@ -101,53 +151,11 @@ describe("renderMarkdown: injection payloads never survive (FR-017, SC-006)", ()
     "form with action":
       '<form action="javascript:alert(1)"><button>go</button></form>',
     "math/mathml": '<math><a xlink:href="javascript:alert(1)">x</a></math>',
+    "file: link": "[x](file:///etc/passwd)",
   };
 
-  const dangerousTags = [
-    "script",
-    "iframe",
-    "svg",
-    "object",
-    "embed",
-    "style",
-    "form",
-    "math",
-  ];
-
   it.each(Object.entries(payloads))("neutralises %s", (_name, payload) => {
-    const html = renderMarkdown(payload);
-    const dom = toDom(payload);
-
-    for (const tag of dangerousTags) {
-      expect(dom.querySelector(tag), `<${tag}> survived`).toBeNull();
-    }
-
-    for (const el of Array.from(dom.querySelectorAll("*"))) {
-      for (const attr of Array.from(el.attributes)) {
-        expect(
-          attr.name.startsWith("on"),
-          `handler ${attr.name} survived`,
-        ).toBe(false);
-        if (
-          ["href", "src", "xlink:href", "action", "formaction"].includes(
-            attr.name,
-          )
-        ) {
-          // Browsers ignore whitespace and control characters inside a scheme.
-          const value = Array.from(attr.value)
-            .filter((c) => c.charCodeAt(0) > 0x20)
-            .join("")
-            .toLowerCase();
-          expect(value, `${attr.name}=${attr.value}`).not.toMatch(
-            /^(javascript|vbscript|data):/,
-          );
-        }
-      }
-    }
-
-    // Belt and braces: no live tag in the serialised HTML (escaped text like &lt;script is fine).
-    expect(html).not.toMatch(/<script/i);
-    expect(html).not.toMatch(/<iframe/i);
+    expectNoLiveContent(renderMarkdown(payload));
   });
 
   it("never executes a payload when inserted into the document", () => {
@@ -167,5 +175,51 @@ describe("renderMarkdown: injection payloads never survive (FR-017, SC-006)", ()
     host.querySelectorAll("a").forEach((a) => a.click());
     expect(calls).toEqual([]);
     host.remove();
+  });
+});
+
+// markdown-it escapes raw HTML before DOMPurify sees it, so the payloads above never reach
+// the sanitiser. These feed live HTML straight into it, so they fail if DOMPurify is removed.
+describe("sanitizeHtml: the DOMPurify step holds on its own (FR-017, SC-006)", () => {
+  const liveHtml: Record<string, string> = {
+    "script tag": "<p>hi</p><script>alert(1)</script>",
+    "img onerror": '<img src="x" onerror="alert(1)">',
+    "svg onload": '<svg onload="alert(1)"><circle r="1"></circle></svg>',
+    iframe: '<iframe src="https://evil.example"></iframe>',
+    "javascript: href": '<a href="javascript:alert(1)">x</a>',
+    "javascript: href with control chars":
+      '<a href="java&#9;script:alert(1)">x</a>',
+    "data: href": '<a href="data:text/html,<script>alert(1)</script>">x</a>',
+    "data: img src": '<img src="data:image/png;base64,iVBORw0KGgo=">',
+    "file: href": '<a href="file:///etc/passwd">x</a>',
+    "style tag": "<style>body{display:none}</style>",
+    "form with action":
+      '<form action="javascript:alert(1)"><button>go</button></form>',
+    "mathml link": '<math><a xlink:href="javascript:alert(1)">x</a></math>',
+  };
+
+  it.each(Object.entries(liveHtml))("neutralises %s", (_name, html) => {
+    expectNoLiveContent(sanitizeHtml(html));
+  });
+
+  it("keeps safe markup, links and disabled task-list checkboxes", () => {
+    const dom = htmlToDom(
+      sanitizeHtml(
+        '<p><a href="https://example.com">a</a> <a href="/notes/1">b</a> ' +
+          '<a href="mailto:a@example.com">c</a></p>' +
+          '<input type="checkbox" disabled="" checked="">',
+      ),
+    );
+    const hrefs = Array.from(dom.querySelectorAll("a")).map((a) =>
+      a.getAttribute("href"),
+    );
+    expect(hrefs).toEqual([
+      "https://example.com",
+      "/notes/1",
+      "mailto:a@example.com",
+    ]);
+    const box = dom.querySelector<HTMLInputElement>("input");
+    expect(box?.disabled).toBe(true);
+    expect(box?.checked).toBe(true);
   });
 });

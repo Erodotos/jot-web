@@ -12,7 +12,6 @@ const DATA_URL = /^\s*data:/i;
 const md = new MarkdownIt({
   html: false, // raw HTML in a note is shown as text, never rendered (FR-016a)
   linkify: true, // bare URLs become links
-  typographer: false,
 }).use(taskLists, { enabled: false }); // checkboxes are display only
 
 // markdown-it already rejects javascript:, vbscript: and file:, but it lets some data:image
@@ -27,10 +26,19 @@ purify.addHook("uponSanitizeAttribute", (_node, data) => {
   if (DATA_URL.test(data.attrValue)) data.keepAttr = false;
 });
 
-/** Render note Markdown to sanitised HTML that is safe to insert with innerHTML. */
-export function renderMarkdown(markdown: string): string {
-  return purify.sanitize(md.render(markdown), {
+/**
+ * The DOMPurify step on its own. Exported so tests can prove the sanitiser holds even if
+ * markdown-it ever let raw HTML through; app code should call renderMarkdown.
+ */
+export function sanitizeHtml(html: string): string {
+  return purify.sanitize(html, {
+    USE_PROFILES: { html: true }, // markdown-it never emits SVG or MathML, so allow neither
     ALLOWED_URI_REGEXP: SAFE_URL,
     FORBID_TAGS: ["style", "form"],
   });
+}
+
+/** Render note Markdown to sanitised HTML that is safe to insert with innerHTML. */
+export function renderMarkdown(markdown: string): string {
+  return sanitizeHtml(md.render(markdown));
 }

@@ -84,10 +84,10 @@ type RequestBody<O> = O extends {
 type BodyArgs<O> =
   RequestBody<O> extends undefined ? [] : [body: RequestBody<O>];
 
-const BASE = "/api";
+const API_BASE_PATH = "/api";
 
 async function request<T>(
-  method: string,
+  method: Uppercase<Method>,
   path: string,
   body?: unknown,
 ): Promise<T> {
@@ -95,7 +95,7 @@ async function request<T>(
   // The contract requires a JSON content type on every state-changing request, body or not.
   if (method !== "GET") headers.set("Content-Type", "application/json");
 
-  const response = await fetch(BASE + path, {
+  const response = await fetch(API_BASE_PATH + path, {
     method,
     headers,
     credentials: "same-origin",

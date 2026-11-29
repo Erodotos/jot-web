@@ -31,6 +31,7 @@
       "Bash(head:*)",
       "Bash(tail:*)",
       "Bash(wc:*)"
-    ]
+    ],
+    "defaultMode": "auto"
   }
 }

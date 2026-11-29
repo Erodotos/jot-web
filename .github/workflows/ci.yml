@@ -28,6 +28,30 @@ jobs:
           cache: npm
       - name: Install
         run: make install
+      # Contract check: src/api/schema.d.ts must match the contract pinned in CONTRACT_REF.
+      - name: Read pinned contract ref
+        id: contract
+        run: echo "ref=$(tr -d '[:space:]' < CONTRACT_REF)" >> "$GITHUB_OUTPUT"
+      - name: Check out the planning repo at CONTRACT_REF
+        uses: actions/checkout@v4
+        with:
+          repository: Erodotos/jot-planning
+          ref: ${{ steps.contract.outputs.ref }}
+          path: .jot-planning
+          persist-credentials: false
+      # actions/checkout only writes inside the workspace; move it beside this repo, where
+      # `npm run gen:api` looks by default, and out of the way of lint.
+      - name: Move the planning repo to ../jot-planning
+        run: mv .jot-planning ../jot-planning
+      - name: Regenerate API types
+        run: npm run gen:api
+      - name: Fail if generated types are stale
+        run: |
+          if [ -n "$(git status --porcelain -- src/api/schema.d.ts)" ]; then
+            git diff -- src/api/schema.d.ts
+            echo "::error file=src/api/schema.d.ts::Stale or uncommitted: run 'npm run gen:api' against jot-planning at $(cat CONTRACT_REF) and commit the result."
+            exit 1
+          fi
       - name: Lint
         run: make lint
       - name: Test

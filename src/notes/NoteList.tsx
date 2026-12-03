@@ -43,7 +43,9 @@ export function NoteList() {
         <ul>
           {state.notes.map((n) => (
             <li key={n.id}>
-              <span>{n.title === "" ? "Untitled" : n.title}</span>{" "}
+              <Link to={`/notes/${encodeURIComponent(n.id)}`}>
+                {n.title === "" ? "Untitled" : n.title}
+              </Link>{" "}
               <time dateTime={n.updated_at}>
                 {new Date(n.updated_at).toLocaleString()}
               </time>

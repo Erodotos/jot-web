@@ -38,6 +38,13 @@ function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
+// GET /me answers with the user, GET /notes with an empty list.
+function signedIn() {
+  get.mockImplementation(async (path: string) =>
+    path === "/notes" ? { items: [] } : ana,
+  );
+}
+
 beforeEach(() => {
   get.mockReset();
   post.mockReset();
@@ -54,7 +61,7 @@ describe("route guard", () => {
   });
 
   it("shows the protected page and the signed-in email when /me succeeds", async () => {
-    get.mockResolvedValue(ana);
+    signedIn();
     renderAt("/");
     expect(await screen.findByText("ana@example.com")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Log out" })).toBeInTheDocument();
@@ -234,7 +241,7 @@ describe("login", () => {
   });
 
   it("sends a signed-in visitor on to the app", async () => {
-    get.mockResolvedValue(ana);
+    signedIn();
     renderAt("/login");
     expect(await screen.findByText("ana@example.com")).toBeInTheDocument();
   });
@@ -242,7 +249,7 @@ describe("login", () => {
 
 describe("log out", () => {
   it("calls POST /auth/logout and returns to the login page", async () => {
-    get.mockResolvedValue(ana);
+    signedIn();
     post.mockResolvedValue(undefined);
     renderAt("/");
     fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
@@ -254,7 +261,7 @@ describe("log out", () => {
   });
 
   it("stays signed in when the logout request fails", async () => {
-    get.mockResolvedValue(ana);
+    signedIn();
     post.mockRejectedValue(new ApiError(500, null, "Request failed"));
     renderAt("/");
     fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
@@ -266,7 +273,7 @@ describe("log out", () => {
   });
 
   it("lets an onBeforeLogout hook veto the logout", async () => {
-    get.mockResolvedValue(ana);
+    signedIn();
     const veto = vi.fn(() => false);
     function Editor() {
       useBeforeLogout(veto);
@@ -281,7 +288,7 @@ describe("log out", () => {
   });
 
   it("logs out when the hook allows it", async () => {
-    get.mockResolvedValue(ana);
+    signedIn();
     post.mockResolvedValue(undefined);
     function Editor() {
       useBeforeLogout(() => Promise.resolve(true));

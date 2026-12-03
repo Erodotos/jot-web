@@ -19,6 +19,11 @@ back to `index.html` for client routes and proxies `/api/` to `http://api:8000` 
 origin (ADR 0005), so the container must run on a network where the API is reachable as `api`.
 Cookie, Host and Origin reach the API unchanged; there is no CORS.
 
+`nginx.conf` also sets a strict CSP, `X-Content-Type-Options`, `Referrer-Policy` and
+`X-Frame-Options` at server level, as a second layer behind the Markdown sanitiser. Any
+`location` that adds its own `add_header` must repeat them. `scripts/check-headers.sh` builds
+the image and checks them over HTTP on `/`, a deep route and a static asset (CI runs it).
+
 ## API types
 
 `src/api/schema.d.ts` is generated from the contract in jot-planning at the commit pinned in

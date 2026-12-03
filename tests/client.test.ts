@@ -101,7 +101,7 @@ describe("api client", () => {
     expect(init.method).toBe("PUT");
   });
 
-  it("sends a JSON content type on a bodiless POST (the contract requires it)", async () => {
+  it("sends a JSON content type and an empty JSON body on a bodiless POST (the contract requires it)", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
 
     const result = await api.post("/auth/logout");
@@ -109,7 +109,8 @@ describe("api client", () => {
     expect(result).toBeUndefined();
     const { init } = lastCall();
     expect(init.method).toBe("POST");
-    expect(init.body).toBeUndefined();
+    // jot-api refuses a state-changing request without a JSON body, so an empty object goes out.
+    expect(init.body).toBe("{}");
     expect(new Headers(init.headers).get("Content-Type")).toBe(
       "application/json",
     );

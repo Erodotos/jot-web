@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AppRoutes } from "../src/App";
+import { routes } from "../src/App";
 import { AuthProvider, useBeforeLogout } from "../src/auth/AuthContext";
 
 vi.mock("../src/api/client", async (importOriginal) => {
@@ -25,12 +25,12 @@ const unauthenticated = () =>
 
 function renderAt(path: string, extra?: React.ReactNode) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <AuthProvider>
-        <AppRoutes />
-        {extra}
-      </AuthProvider>
-    </MemoryRouter>,
+    <AuthProvider>
+      <RouterProvider
+        router={createMemoryRouter(routes, { initialEntries: [path] })}
+      />
+      {extra}
+    </AuthProvider>,
   );
 }
 

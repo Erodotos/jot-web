@@ -43,3 +43,67 @@ describe("nginx.conf", () => {
     expect(conf).not.toMatch(/Access-Control-/i);
   });
 });
+
+describe("nginx.conf security headers", () => {
+  const conf = nginxText;
+  // Drop comments, then split the config into the server-level part and location blocks.
+  const code = conf.replace(/#.*$/gm, "");
+  const locations = [...code.matchAll(/location [^{]+\{[^}]*\}/g)].map(
+    (m) => m[0],
+  );
+  const serverLevel = locations.reduce((rest, l) => rest.replace(l, ""), code);
+
+  const csp = /add_header Content-Security-Policy "([^"]+)" always;/.exec(
+    serverLevel,
+  )?.[1];
+
+  it("sets every header at server level with `always`", () => {
+    expect(csp).toBeDefined();
+    expect(serverLevel).toMatch(
+      /add_header X-Content-Type-Options "nosniff" always;/,
+    );
+    expect(serverLevel).toMatch(
+      /add_header Referrer-Policy "no-referrer" always;/,
+    );
+    expect(serverLevel).toMatch(/add_header X-Frame-Options "DENY" always;/);
+  });
+
+  it("has the required CSP directives", () => {
+    const directives = new Map(
+      (csp ?? "").split(";").map((d) => {
+        const [name, ...values] = d.trim().split(/\s+/);
+        return [name, values.join(" ")] as const;
+      }),
+    );
+    expect(Object.fromEntries(directives)).toEqual({
+      "default-src": "'self'",
+      "script-src": "'self'",
+      "style-src": "'self'",
+      "img-src": "'self' https:",
+      "connect-src": "'self'",
+      "object-src": "'none'",
+      "base-uri": "'none'",
+      "form-action": "'self'",
+      "frame-ancestors": "'none'",
+    });
+  });
+
+  it("never allows unsafe-eval, or unsafe-inline for scripts", () => {
+    expect(csp).not.toMatch(/unsafe-eval/);
+    expect(csp).not.toMatch(/script-src[^;]*unsafe-inline/);
+  });
+
+  it("repeats the headers in any location that sets its own add_header", () => {
+    for (const loc of locations.filter((l) => /add_header/.test(l))) {
+      expect(loc).toMatch(/Content-Security-Policy/);
+      expect(loc).toMatch(/X-Content-Type-Options/);
+      expect(loc).toMatch(/Referrer-Policy/);
+      expect(loc).toMatch(/X-Frame-Options/);
+    }
+  });
+
+  it("leaves /api/ without its own add_header (only server-level headers apply)", () => {
+    const api = locations.find((l) => /location \/api\//.test(l)) ?? "";
+    expect(api).not.toMatch(/add_header/);
+  });
+});

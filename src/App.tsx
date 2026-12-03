@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router";
 import { AuthForm } from "./auth/AuthForm";
 import { AuthProvider } from "./auth/AuthContext";
+import { NoteList } from "./notes/NoteList";
 import { RequireAuth } from "./auth/RequireAuth";
 
 export function AppRoutes() {
@@ -9,8 +10,7 @@ export function AppRoutes() {
       <Route path="/login" element={<AuthForm mode="login" />} />
       <Route path="/signup" element={<AuthForm mode="signup" />} />
       <Route element={<RequireAuth />}>
-        {/* Placeholder until the note list lands (T014). */}
-        <Route path="/" element={<main />} />
+        <Route path="/" element={<NoteList />} />
       </Route>
     </Routes>
   );

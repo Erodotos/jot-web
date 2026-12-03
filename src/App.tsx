@@ -8,6 +8,8 @@ import { AuthForm } from "./auth/AuthForm";
 import { AuthProvider } from "./auth/AuthContext";
 import { NoteEditor } from "./notes/NoteEditor";
 import { NoteList } from "./notes/NoteList";
+import { NotePage } from "./notes/NotePage";
+import { NotFound } from "./notes/NotFound";
 import { RequireAuth } from "./auth/RequireAuth";
 
 /** Every route of the app, in one place for the browser router and for tests. */
@@ -19,6 +21,8 @@ export const routes: RouteObject[] = [
     children: [
       { path: "/", element: <NoteList /> },
       { path: "/notes/new", element: <NoteEditor /> },
+      { path: "/notes/:id", element: <NotePage /> },
+      { path: "*", element: <NotFound /> },
     ],
   },
 ];

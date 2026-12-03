@@ -79,6 +79,24 @@ describe("note list", () => {
     ).toHaveAttribute("href", "/notes/new");
   });
 
+  it("links each note to its page", async () => {
+    get.mockResolvedValue({
+      items: [
+        note("n2", "Second", "2026-12-02T10:00:00Z"),
+        note("n1", "", "2026-12-01T09:00:00Z"),
+      ],
+    });
+    renderList();
+    expect(await screen.findByRole("link", { name: /Second/ })).toHaveAttribute(
+      "href",
+      "/notes/n2",
+    );
+    expect(screen.getByRole("link", { name: /Untitled/ })).toHaveAttribute(
+      "href",
+      "/notes/n1",
+    );
+  });
+
   it("shows the client's message when loading fails", async () => {
     get.mockRejectedValue(new ApiError(502, null, GENERIC_ERROR_MESSAGE));
     renderList();

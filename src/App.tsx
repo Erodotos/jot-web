@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   createBrowserRouter,
   RouterProvider,
-  useRoutes,
   type RouteObject,
 } from "react-router";
 import { AuthForm } from "./auth/AuthForm";
@@ -23,14 +22,6 @@ export const routes: RouteObject[] = [
     ],
   },
 ];
-
-/**
- * The routes for a declarative router (<MemoryRouter> in tests). Pages that guard navigation
- * (the editor) need the data router that <App> uses.
- */
-export function AppRoutes() {
-  return useRoutes(routes);
-}
 
 export function App() {
   // A data router, so the editor can block navigation away from unsaved changes.

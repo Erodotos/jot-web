@@ -16,7 +16,11 @@ interface Draft {
 }
 
 interface NoteEditorProps {
-  /** The note to edit. Without it the editor creates a new note with POST /notes. */
+  /**
+   * The note to edit, saved with PUT and the loaded version. Without it the first save
+   * creates a note with POST /notes, and later saves update that note. Read once on mount:
+   * give the editor `key={note.id}` to start over with another note.
+   */
   note?: Note;
   /**
    * Called with the stored note after every successful save. Without it, a newly created
@@ -24,6 +28,9 @@ interface NoteEditorProps {
    */
   onSaved?: (note: Note) => void;
 }
+
+const differs = (a: Draft, b: Draft) =>
+  a.title !== b.title || a.body !== b.body;
 
 /** True when `s` has more than `max` characters (code points), as the contract counts them. */
 function tooLong(s: string, max: number): boolean {
@@ -54,27 +61,23 @@ export function NoteEditor({ note, onSaved }: NoteEditorProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
-  // Refs mirror what the guards need, so they read the latest values at the moment a
-  // navigation, unload or logout happens rather than those of the last render.
+  // Refs mirror state for the save and the guards, which run outside render and must see the
+  // values at the moment a save, navigation, unload or logout happens.
   const current = useRef(draft);
-  const savedDraft = useRef<Draft>({ ...draft });
-  const version = useRef(note?.version);
-  // Set once the user has agreed to discard, so the navigation that follows is not asked again.
-  const discardAgreed = useRef(false);
+  const savedDraft = useRef(draft);
+  // The stored note this editor saves to: the one given, or the one its first save created.
+  const target = useRef(note ? { id: note.id, version: note.version } : null);
+  const inFlight = useRef(false);
 
   const isDirty = useCallback(
-    () =>
-      !discardAgreed.current &&
-      (current.current.title !== savedDraft.current.title ||
-        current.current.body !== savedDraft.current.body),
+    () => differs(current.current, savedDraft.current),
     [],
   );
-  const dirty = draft.title !== baseline.title || draft.body !== baseline.body;
+  const dirty = differs(draft, baseline);
 
   function edit(change: Partial<Draft>) {
     const next = { ...current.current, ...change };
     current.current = next;
-    discardAgreed.current = false;
     setDraft(next);
   }
 
@@ -87,31 +90,35 @@ export function NoteEditor({ note, onSaved }: NoteEditorProps) {
   const previewHtml = useMemo(() => renderMarkdown(draft.body), [draft.body]);
 
   const save = useCallback(async () => {
+    if (inFlight.current) return; // one save at a time, however fast Ctrl+S repeats
+    inFlight.current = true;
     const sent = { ...current.current };
+    const existing = target.current;
     setSaving(true);
     setError(null);
     try {
-      const stored = note
-        ? await api.put(`/notes/${note.id}`, {
+      const stored = existing
+        ? await api.put(`/notes/${existing.id}`, {
             ...sent,
-            version: version.current ?? note.version,
+            version: existing.version,
           })
         : await api.post("/notes", sent);
+      target.current = { id: stored.id, version: stored.version };
       savedDraft.current = sent;
-      version.current = stored.version;
       setBaseline(sent);
-      setSaving(false);
       if (onSaved) onSaved(stored);
-      else if (!note) navigate(`/notes/${stored.id}`, { replace: true });
+      else if (!existing) navigate(`/notes/${stored.id}`, { replace: true });
     } catch (e) {
-      setSaving(false);
       setError(
         e instanceof ApiError
           ? e
           : new ApiError(0, null, GENERIC_ERROR_MESSAGE),
       );
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
     }
-  }, [navigate, note, onSaved]);
+  }, [navigate, onSaved]);
 
   // Ctrl/Cmd+S anywhere on the page, instead of the browser's "Save page as".
   const latestSave = useRef({ canSave, save });
@@ -140,12 +147,13 @@ export function NoteEditor({ note, onSaved }: NoteEditorProps) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty, isDirty]);
 
-  const confirmDiscard = useCallback(() => {
-    if (!isDirty()) return true;
-    const ok = window.confirm(DISCARD_PROMPT);
-    if (ok) discardAgreed.current = true;
-    return ok;
-  }, [isDirty]);
+  // No "already agreed" flag is needed after a yes: proceed() skips the blocker, and a
+  // completed logout unmounts the editor (removing its blocker) before redirecting to login.
+  // A logout that fails leaves the guard fully in place.
+  const confirmDiscard = useCallback(
+    () => !isDirty() || window.confirm(DISCARD_PROMPT),
+    [isDirty],
+  );
 
   // In-app navigation, including the browser's Back and Forward buttons.
   const blocker = useBlocker(
@@ -183,6 +191,7 @@ export function NoteEditor({ note, onSaved }: NoteEditorProps) {
             name="title"
             value={draft.title}
             onChange={(e) => edit({ title: e.target.value })}
+            readOnly={saving}
             aria-invalid={titleTooLong || "title" in fieldErrors}
           />
         </label>
@@ -199,6 +208,7 @@ export function NoteEditor({ note, onSaved }: NoteEditorProps) {
             name="body"
             value={draft.body}
             onChange={(e) => edit({ body: e.target.value })}
+            readOnly={saving}
             aria-invalid={bodyTooLong || "body" in fieldErrors}
             rows={20}
           />

@@ -152,8 +152,40 @@ describe("creating a note (US2 scenario 1)", () => {
     }
   });
 
-  it("allows a note with only a title or only a body", async () => {
-    post.mockResolvedValue(saved());
+  it("starts one save at a time, however often Ctrl+S is pressed", async () => {
+    let finish: (note: Note) => void = () => {};
+    post.mockReturnValue(new Promise<Note>((resolve) => (finish = resolve)));
+    renderEditor();
+    type("Title", "Groceries");
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true, repeat: true });
+    fireEvent.click(saveButton());
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Title")).toHaveAttribute("readonly");
+    await act(async () => finish(saved()));
+    await screen.findByRole("heading", { name: "Note page" });
+  });
+
+  it("updates the created note on later saves instead of creating another", async () => {
+    const onSaved = vi.fn();
+    post.mockResolvedValue(saved({ id: "n9", version: 1 }));
+    put.mockResolvedValue(saved({ id: "n9", version: 2 }));
+    renderEditor(<NoteEditor onSaved={onSaved} />);
+    type("Title", "First");
+    fireEvent.click(saveButton());
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    type("Title", "Second");
+    fireEvent.click(saveButton());
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(put).toHaveBeenCalledWith("/notes/n9", {
+      title: "Second",
+      body: "",
+      version: 1,
+    });
+  });
+
+  it("allows a note with only a title or only a body", () => {
     renderEditor();
     type("Body", "just a body");
     expect(saveButton()).toBeEnabled();
@@ -380,6 +412,20 @@ describe("unsaved-changes guard (FR-015a)", () => {
       await screen.findByRole("heading", { name: "Log in" }),
     ).toBeInTheDocument();
     expect(confirmSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps guarding the edits when a confirmed Log out fails", async () => {
+    confirmSpy.mockReturnValue(true);
+    post.mockRejectedValue(new ApiError(0, null, GENERIC_ERROR_MESSAGE));
+    await renderAppAtEditor();
+    type("Body", "unsaved");
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+    expect(await screen.findByText(/could not log out/i)).toBeInTheDocument();
+    expect(beforeUnload().defaultPrevented).toBe(true);
+    confirmSpy.mockReturnValue(false);
+    fireEvent.click(screen.getByRole("link", { name: "Back to notes" }));
+    await vi.waitFor(() => expect(confirmSpy).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText("Body")).toHaveValue("unsaved");
   });
 });
 

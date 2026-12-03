@@ -12,6 +12,13 @@ make run
 make test
 ```
 
+## Docker
+
+`docker build .` builds the SPA (Node 22) and serves `dist/` with nginx. `nginx.conf` falls
+back to `index.html` for client routes and proxies `/api/` to `http://api:8000` on the same
+origin (ADR 0005), so the container must run on a network where the API is reachable as `api`.
+Cookie, Host and Origin reach the API unchanged; there is no CORS.
+
 ## API types
 
 `src/api/schema.d.ts` is generated from the contract in jot-planning at the commit pinned in

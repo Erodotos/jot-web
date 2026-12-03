@@ -99,7 +99,12 @@ async function request<T>(
     method,
     headers,
     credentials: "same-origin",
-    body: body === undefined ? undefined : JSON.stringify(body),
+    // jot-api's guard refuses a state-changing request without a JSON body, so send {} when the
+    // contract defines none (logout).
+    body:
+      method === "GET"
+        ? undefined
+        : JSON.stringify(body === undefined ? {} : body),
   });
 
   if (!response.ok) throw await toApiError(response);

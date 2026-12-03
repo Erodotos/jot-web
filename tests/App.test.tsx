@@ -1,10 +1,23 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 
 describe("App", () => {
-  it("shows the product name", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends a visitor without a session to the login page", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json(
+          { error: { code: "unauthenticated", message: "Sign in" } },
+          { status: 401 },
+        ),
+      ),
+    );
     render(<App />);
-    expect(screen.getByRole("heading", { name: "jot" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Log in" }),
+    ).toBeInTheDocument();
   });
 });

@@ -20,7 +20,11 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   unauthenticated: true,
   not_found: true,
   forbidden_origin: true,
+  internal_error: true,
 };
+
+/** Shown for any 5xx or network failure; raw server text is never put in front of the user. */
+export const GENERIC_ERROR_MESSAGE = "Something went wrong. Please try again.";
 
 /**
  * A non-2xx response. `code`, `message` and `fields` come from the contract `Error` body;
@@ -95,17 +99,23 @@ async function request<T>(
   // The contract requires a JSON content type on every state-changing request, body or not.
   if (method !== "GET") headers.set("Content-Type", "application/json");
 
-  const response = await fetch(API_BASE_PATH + path, {
-    method,
-    headers,
-    credentials: "same-origin",
-    // jot-api's guard refuses a state-changing request without a JSON body, so send {} when the
-    // contract defines none (logout).
-    body:
-      method === "GET"
-        ? undefined
-        : JSON.stringify(body === undefined ? {} : body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(API_BASE_PATH + path, {
+      method,
+      headers,
+      credentials: "same-origin",
+      // jot-api's guard refuses a state-changing request without a JSON body, so send {} when the
+      // contract defines none (logout).
+      body:
+        method === "GET"
+          ? undefined
+          : JSON.stringify(body === undefined ? {} : body),
+    });
+  } catch {
+    // Offline, DNS, connection reset: no response at all.
+    throw new ApiError(0, null, GENERIC_ERROR_MESSAGE);
+  }
 
   if (!response.ok) throw await toApiError(response);
   if (response.status === 204) return undefined as T;
@@ -119,14 +129,24 @@ async function toApiError(response: Response): Promise<ApiError> {
   } catch {
     parsed = undefined;
   }
+  const serverFailure = response.status >= 500;
   if (isErrorBody(parsed)) {
     const { code, message, fields } = parsed.error;
-    return new ApiError(response.status, code, message, fields ?? {});
+    return new ApiError(
+      response.status,
+      code,
+      serverFailure || code === "internal_error"
+        ? GENERIC_ERROR_MESSAGE
+        : message,
+      fields ?? {},
+    );
   }
   return new ApiError(
     response.status,
     null,
-    `Request failed with status ${response.status}`,
+    serverFailure
+      ? GENERIC_ERROR_MESSAGE
+      : `Request failed with status ${response.status}`,
   );
 }
 

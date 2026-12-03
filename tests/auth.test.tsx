@@ -129,6 +129,55 @@ describe("sign-up", () => {
   });
 });
 
+describe("server and network errors", () => {
+  const GENERIC = "Something went wrong. Please try again.";
+
+  it.each(["/signup", "/login"])(
+    "%s shows the generic message for internal_error, never server text",
+    async (path) => {
+      get.mockRejectedValue(unauthenticated());
+      post.mockRejectedValue(
+        new ApiError(500, "internal_error", "raw server detail"),
+      );
+      renderAt(path);
+      await screen.findByRole("button");
+      fill("Email", "ana@example.com");
+      fill("Password", "correct horse");
+      fireEvent.click(
+        screen.getByRole("button", { name: /^(Sign up|Log in)$/ }),
+      );
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(GENERIC);
+      expect(alert).not.toHaveTextContent("raw server detail");
+    },
+  );
+
+  it("shows the generic message for a 5xx whose message is not the contract's", async () => {
+    get.mockRejectedValue(unauthenticated());
+    post.mockRejectedValue(new ApiError(503, null, "upstream down"));
+    renderAt("/login");
+    await screen.findByRole("heading", { name: "Log in" });
+    fill("Email", "ana@example.com");
+    fill("Password", "correct horse");
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(GENERIC);
+  });
+
+  it("shows the generic message when the network fails", async () => {
+    get.mockRejectedValue(unauthenticated());
+    post.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderAt("/login");
+    await screen.findByRole("heading", { name: "Log in" });
+    fill("Email", "ana@example.com");
+    fill("Password", "correct horse");
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(GENERIC);
+  });
+});
+
 describe("login", () => {
   it("signs in and lands on the app", async () => {
     get.mockRejectedValue(unauthenticated());

@@ -208,4 +208,57 @@ describe("api client types", () => {
     };
     expectTypeOf(typeChecks).toBeFunction();
   });
+
+  describe("server and network failures", () => {
+    const GENERIC = "Something went wrong. Please try again.";
+    const fetchMock = vi.fn<typeof fetch>();
+    beforeEach(() => {
+      vi.stubGlobal("fetch", fetchMock);
+    });
+    afterEach(() => {
+      fetchMock.mockReset();
+      vi.unstubAllGlobals();
+    });
+
+    it("replaces the message of a 500 internal_error with the generic one", async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(500, {
+          error: {
+            code: "internal_error",
+            message: "pq: connection refused at 10.0.0.5",
+          },
+        }),
+      );
+
+      const error = await api.get("/me").catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({
+        status: 500,
+        code: "internal_error",
+        message: GENERIC,
+      });
+    });
+
+    it("uses the generic message for any 5xx, even with a raw body", async () => {
+      fetchMock.mockResolvedValue(
+        new Response("<html>boom</html>", { status: 502 }),
+      );
+
+      await expect(api.get("/me")).rejects.toMatchObject({
+        status: 502,
+        code: null,
+        message: GENERIC,
+      });
+    });
+
+    it("turns a network failure into an ApiError with the generic message", async () => {
+      fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+      const error = await api.get("/me").catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect(error).toMatchObject({ code: null, message: GENERIC });
+    });
+  });
 });

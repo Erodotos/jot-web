@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
-import { ApiError } from "../api/client";
+import { ApiError, GENERIC_ERROR_MESSAGE } from "../api/client";
 import { useAuth } from "./AuthContext";
 
 interface Props {
@@ -43,14 +43,20 @@ export function AuthForm({ mode }: Props) {
       await (mode === "login" ? logIn : signUp)(email, password);
       void navigate("/", { replace: true });
     } catch (error) {
-      if (error instanceof ApiError && error.code === "validation_failed") {
+      const serverFailure =
+        !(error instanceof ApiError) ||
+        error.status >= 500 ||
+        error.code === "internal_error";
+      if (serverFailure) {
+        setFormError(GENERIC_ERROR_MESSAGE);
+      } else if (error.code === "validation_failed") {
         setFields(error.fields);
         if (Object.keys(error.fields).length === 0) setFormError(error.message);
-      } else if (error instanceof ApiError && error.code !== null) {
+      } else if (error.code !== null) {
         // email_taken, invalid_credentials: the contract's own message.
         setFormError(error.message);
       } else {
-        setFormError("Something went wrong. Try again.");
+        setFormError(GENERIC_ERROR_MESSAGE);
       }
     } finally {
       setBusy(false);

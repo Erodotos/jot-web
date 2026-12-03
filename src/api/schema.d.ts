@@ -322,7 +322,7 @@ export interface components {
         Error: {
             error: {
                 /** @enum {string} */
-                code: "validation_failed" | "email_taken" | "invalid_credentials" | "unauthenticated" | "not_found" | "forbidden_origin";
+                code: "validation_failed" | "email_taken" | "invalid_credentials" | "unauthenticated" | "not_found" | "forbidden_origin" | "internal_error";
                 message: string;
                 /** @description Field name → message, for validation_failed. */
                 fields?: {
